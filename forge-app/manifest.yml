@@ -1,0 +1,114 @@
+modules:
+  jira:projectPage:
+    - key: tracevault-hello-world-project-page
+      resource: main
+      resolver:
+        function: resolver
+      title: TraceVault
+  action:
+    - key: run-compliance-audit
+      name: Run compliance audit
+      function: run-audit-fn
+      actionVerb: GET
+      description: Runs a SOC2 or ISO-13485 compliance traceability audit for a Jira project against linked Confluence specs and approvals.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key to audit (for example SEC or MED).
+        framework:
+          title: Framework
+          type: string
+          required: true
+          description: Compliance framework to evaluate against (SOC2 or ISO13485).
+    - key: get-traceability-gaps
+      name: Get traceability gaps
+      function: get-gaps-fn
+      actionVerb: GET
+      description: Retrieves open compliance traceability gaps, including missing specs, unapproved changes, and broken links, for a Jira project.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Jira project key to check for traceability gaps.
+  rovo:skill:
+    - key: compliance-traceability-auditor
+      source:
+        dir: skills/compliance-traceability-auditor
+      dependencies:
+        tools:
+          - run-compliance-audit
+          - get-traceability-gaps
+  rovo:agent:
+    - key: tracevault-auditor
+      name: TraceVault Compliance Auditor
+      description: Helps teams review links between Jira issues and Confluence pages for SOC2 and ISO-13485 traceability documentation.
+      prompt: >
+        You assist project teams in reviewing traceability links between Jira issues
+        and Confluence documentation pages for SOC2 and ISO-13485 readiness checklists.
+        Use the compliance-traceability-auditor skill and call the run-compliance-audit
+        and get-traceability-gaps actions to retrieve current project records rather
+        than inventing results. Summarize what the actions return, including readiness
+        metrics, missing documentation or link references, and suggested follow-up
+        tasks for human reviewers. Final compliance decisions and approvals are always
+        made by qualified human team members. Ask for the Jira project key and
+        framework (SOC2 or ISO13485) if they are not provided.
+      conversationStarters:
+        - Run a SOC2 compliance audit on this project
+        - Check ISO-13485 traceability readiness
+        - List open traceability gaps for this project
+      actions:
+        - run-compliance-audit
+        - get-traceability-gaps
+      skills:
+        - compliance-traceability-auditor
+  rovo:mcp:
+    - key: tracevault-mcp
+      name: TraceVault MCP
+      tools:
+        - run-compliance-audit
+        - get-traceability-gaps
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: run-audit-fn
+      handler: index.runComplianceAudit
+    - key: get-gaps-fn
+      handler: index.getTraceabilityGaps
+resources:
+  - key: main
+    path: static/hello-world/build
+permissions:
+  content:
+    styles:
+      - 'unsafe-inline'
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:page:confluence
+    - write:page:confluence
+    - read:space:confluence
+    - read:label:confluence
+    - read:graph:issue:jira
+    - read:graph:page:confluence
+    - read:graph:user:atlassian
+  external:
+    fetch:
+      backend:
+        - address: 'https://tracevault-3zez.onrender.com'
+app:
+  runtime:
+    name: nodejs26.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/5913d607-47e5-4ddb-b0b5-a8e094d44e40
+  rovo:
+    tag: trcvault
+    description: SOC2 and ISO-13485 compliance audit and traceability gap analysis across Jira and Confluence
+    keywords:
+      - compliance
+      - soc2
+      - iso13485
+      - traceability
