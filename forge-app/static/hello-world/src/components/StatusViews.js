@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
     AlertCircle,
     ArrowRight,
+    ArrowUpRight,
     CheckCircle2,
     Cpu,
     Database,
@@ -12,6 +13,7 @@ import {
     Loader2,
     Lock,
     Play,
+    Plus,
     RefreshCw,
     ShieldAlert,
     ShieldCheck,
@@ -96,7 +98,14 @@ export function ErrorBanner({ error, onRetry, onDismiss, isBusy }) {
     );
 }
 
-export function SeedResultBanner({ seedResult, onRunAudit, onDismiss, isBusy }) {
+export function SeedResultBanner({
+    seedResult,
+    onRunAudit,
+    onDismiss,
+    isBusy,
+    isStandalone = false,
+    onInspectItem = null,
+}) {
     if (!seedResult) {
         return null;
     }
@@ -117,8 +126,22 @@ export function SeedResultBanner({ seedResult, onRunAudit, onDismiss, isBusy }) 
                     {(createdIssues.length > 0 || createdPages.length > 0) && (
                         <div className="tv-seed-chips">
                             {createdIssues.map((issue) => {
+                                if (isStandalone && onInspectItem) {
+                                    return (
+                                        <button
+                                            key={issue.key}
+                                            type="button"
+                                            className="tv-seed-chip tv-seed-chip-btn"
+                                            disabled={isBusy}
+                                            onClick={() => onInspectItem(issue.key)}
+                                            title={`Inspect ${issue.key} inside TraceVault`}
+                                        >
+                                            <span>{issue.key}</span>
+                                        </button>
+                                    );
+                                }
                                 const url = sanitizeExternalUrl(issue.url);
-                                return url ? (
+                                return url && !isStandalone ? (
                                     <a
                                         key={issue.key}
                                         href={url}
@@ -136,8 +159,22 @@ export function SeedResultBanner({ seedResult, onRunAudit, onDismiss, isBusy }) 
                                 );
                             })}
                             {createdPages.map((page) => {
+                                if (isStandalone && onInspectItem) {
+                                    return (
+                                        <button
+                                            key={page.id}
+                                            type="button"
+                                            className="tv-seed-chip tv-seed-chip-btn"
+                                            disabled={isBusy}
+                                            onClick={() => onInspectItem(page.id)}
+                                            title={`Inspect PAGE-${page.id} inside TraceVault`}
+                                        >
+                                            <span>PAGE-{page.id}</span>
+                                        </button>
+                                    );
+                                }
                                 const url = sanitizeExternalUrl(page.url);
-                                return url ? (
+                                return url && !isStandalone ? (
                                     <a
                                         key={page.id}
                                         href={url}
@@ -276,6 +313,12 @@ export function EmptyWorkspaceState({
     onSeedDemo,
     onRunAudit,
     onViewLatestAudit,
+    onOpenCustomData = null,
+    onNavigateGuardrails = null,
+    onOpenRuleEngine = null,
+    onOpenAuditMap = null,
+    onOpenApprovalGaps = null,
+    onOpenGuardrailsPreset = null,
     hasAuditResult = false,
     isAuditing,
     isSeeding,
@@ -289,26 +332,49 @@ export function EmptyWorkspaceState({
             icon: Layers,
             name: 'Jira & Confluence',
             note: 'Issues, specs, RFCs & sign-offs',
+            actionLabel: 'Add Custom Data',
+            onClick: onOpenCustomData,
         },
         {
             step: '02',
             icon: Lock,
             name: 'PII/Secret Guardrails',
             note: 'Pre-audit token redaction',
+            actionLabel: 'Open Sandbox',
+            onClick: onNavigateGuardrails,
         },
         {
             step: '03',
             icon: Cpu,
             name: 'FastAPI Rule Engine',
             note: `Deterministic ${fwLabel} checks`,
+            actionLabel: 'Inspect Rules',
+            onClick: onOpenRuleEngine,
         },
         {
             step: '04',
             icon: GitBranch,
             name: 'Traceability Map & Rovo Agent',
             note: 'Visual DAG & audit evidence',
+            actionLabel: 'Open Map',
+            onClick: onOpenAuditMap,
         },
     ];
+
+    const featureActionMap = {
+        'blocks-unapproved': {
+            actionLabel: 'View Gate Gaps',
+            onClick: onOpenApprovalGaps,
+        },
+        'verifies-traceability': {
+            actionLabel: 'Open Map',
+            onClick: onOpenAuditMap,
+        },
+        'scrubs-secrets': {
+            actionLabel: 'Test AWS Leak',
+            onClick: onOpenGuardrailsPreset ? () => onOpenGuardrailsPreset('aws-bearer') : onNavigateGuardrails,
+        },
+    };
 
     return (
         <div className="tv-empty-wrap">
@@ -387,6 +453,18 @@ export function EmptyWorkspaceState({
                                         )}
                                         <span>Seed 4 Compliance Scenarios</span>
                                     </button>
+
+                                    {onOpenCustomData && (
+                                        <button
+                                            type="button"
+                                            className="tv-btn tv-btn-hero-outline"
+                                            disabled={busy}
+                                            onClick={onOpenCustomData}
+                                        >
+                                            <Plus size={14} strokeWidth={1.75} />
+                                            <span>Add Custom Data</span>
+                                        </button>
+                                    )}
                                 </div>
 
                                 <span className="tv-hero-endpoint">
@@ -409,9 +487,12 @@ export function EmptyWorkspaceState({
                                 const StageIcon = stage.icon;
                                 return (
                                     <React.Fragment key={stage.step}>
-                                        <div
-                                            className="tv-flow-step tv-cascade-item"
+                                        <button
+                                            type="button"
+                                            className="tv-flow-step tv-flow-step-btn tv-cascade-item"
                                             style={{ animationDelay: `${110 + idx * 65}ms` }}
+                                            onClick={stage.onClick || undefined}
+                                            title={stage.actionLabel}
                                         >
                                             <div className="tv-flow-step-top">
                                                 <span className="tv-flow-step-num">{stage.step}</span>
@@ -421,7 +502,11 @@ export function EmptyWorkspaceState({
                                             </div>
                                             <div className="tv-flow-step-name">{stage.name}</div>
                                             <div className="tv-flow-step-note">{stage.note}</div>
-                                        </div>
+                                            <div className="tv-card-cta">
+                                                <span>{stage.actionLabel}</span>
+                                                <ArrowUpRight size={12} strokeWidth={1.9} />
+                                            </div>
+                                        </button>
                                         {idx < architectureSteps.length - 1 && (
                                             <div className="tv-flow-arrow" aria-hidden="true">
                                                 <ArrowRight size={15} strokeWidth={1.6} />
@@ -438,9 +523,15 @@ export function EmptyWorkspaceState({
                 <section className="tv-features-grid" aria-label="Core compliance capabilities">
                     {FEATURE_CARDS.map((card, idx) => {
                         const CardIcon = card.icon;
+                        const actionMeta = featureActionMap[card.id] || {};
                         return (
                             <RevealItem key={card.id} delay={190 + idx * 75} className="tv-feature-reveal">
-                                <article className={`tv-feature-card is-${card.tone}`}>
+                                <button
+                                    type="button"
+                                    className={`tv-feature-card tv-feature-card-btn is-${card.tone}`}
+                                    onClick={actionMeta.onClick || undefined}
+                                    title={actionMeta.actionLabel || card.title}
+                                >
                                     <div className="tv-feature-top">
                                         <span className={`tv-feature-icon is-${card.tone}`}>
                                             <CardIcon size={15} strokeWidth={1.6} />
@@ -452,13 +543,88 @@ export function EmptyWorkspaceState({
                                     </div>
                                     <h2 className="tv-feature-title">{card.title}</h2>
                                     <p className="tv-feature-desc">{card.description}</p>
-                                    <div className="tv-feature-meta">{card.meta}</div>
-                                </article>
+                                    <div className="tv-feature-meta tv-feature-meta-row">
+                                        <span>{card.meta}</span>
+                                        <span className="tv-card-cta-inline">
+                                            <span>{actionMeta.actionLabel}</span>
+                                            <ArrowUpRight size={12} strokeWidth={1.9} />
+                                        </span>
+                                    </div>
+                                </button>
                             </RevealItem>
                         );
                     })}
                 </section>
             </div>
+        </div>
+    );
+}
+
+export function AuditEmptyState({
+    projectKey,
+    framework,
+    onRunAudit,
+    onSeedDemo,
+    isAuditing,
+    isSeeding,
+}) {
+    const busy = isAuditing || isSeeding;
+    const fwLabel = formatFrameworkLabel(framework);
+
+    return (
+        <div className="tv-empty-wrap">
+            <RevealItem delay={0} className="tv-empty-frame-wrap">
+                <section className="tv-empty-frame tv-audit-empty-card" aria-label="Run audit prompt">
+                    <div className="tv-empty-top">
+                        <span>Audit Workspace · Ready</span>
+                        <span className="tv-mono">{projectKey || 'UNSCOPED'} · {fwLabel}</span>
+                    </div>
+                    <div className="tv-empty-body">
+                        <h1 className="tv-empty-title">No audit snapshot loaded yet</h1>
+                        <p className="tv-empty-desc">
+                            Run a live {fwLabel} audit against {projectKey ? `project ${projectKey}` : 'your active project'}{' '}
+                            to populate the Readiness Score, Traceability Map, Findings Ledger, and What-If Simulator.
+                            Or seed four compliance demonstration scenarios first.
+                        </p>
+
+                        <div className="tv-empty-actions">
+                            <div className="tv-empty-buttons">
+                                <button
+                                    type="button"
+                                    className="tv-btn tv-btn-primary"
+                                    disabled={!projectKey || busy}
+                                    onClick={onRunAudit}
+                                >
+                                    {isAuditing ? (
+                                        <Loader2 size={14} strokeWidth={1.75} className="tv-spin" />
+                                    ) : (
+                                        <Play size={13} strokeWidth={1.75} />
+                                    )}
+                                    <span>Run Live Audit</span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    className="tv-btn tv-btn-outline"
+                                    disabled={!projectKey || busy}
+                                    onClick={onSeedDemo}
+                                >
+                                    {isSeeding ? (
+                                        <Loader2 size={14} strokeWidth={1.5} className="tv-spin" />
+                                    ) : (
+                                        <Database size={14} strokeWidth={1.5} />
+                                    )}
+                                    <span>Seed 4 Compliance Scenarios</span>
+                                </button>
+                            </div>
+
+                            <span className="tv-empty-hint">
+                                POST /api/v1/audit · {fwLabel}
+                            </span>
+                        </div>
+                    </div>
+                </section>
+            </RevealItem>
         </div>
     );
 }

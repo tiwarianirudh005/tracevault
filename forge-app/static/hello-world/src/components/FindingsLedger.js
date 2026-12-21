@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
     Check,
     ChevronDown,
@@ -23,11 +23,30 @@ const FILTER_OPTIONS = [
     { key: 'MEDIUM', label: 'Medium' },
 ];
 
-function FindingsLedger({ result, onInspectNodeId }) {
+const APPROVAL_GATE_CATEGORIES = new Set([
+    'MISSING_SECURITY_QA_APPROVER',
+    'ORPHAN_UNAPPROVED_ISSUE',
+    'REJECTED_APPROVAL',
+]);
+
+const APPROVAL_GATE_CONTROLS = new Set(['CC8.1', 'CC6.1', '7.3.6', '7.3.7']);
+
+function FindingsLedger({ result, onInspectNodeId, categoryFilterRequest = null }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [severityFilter, setSeverityFilter] = useState('ALL');
+    const [categoryFilter, setCategoryFilter] = useState(
+        categoryFilterRequest?.value || null
+    );
     const [expandedIds, setExpandedIds] = useState({});
     const [copiedGapId, setCopiedGapId] = useState(null);
+
+    useEffect(() => {
+        if (categoryFilterRequest && categoryFilterRequest.nonce) {
+            setCategoryFilter(categoryFilterRequest.value || null);
+            setSeverityFilter('ALL');
+            setSearchQuery('');
+        }
+    }, [categoryFilterRequest]);
 
     const gaps = result?.gaps || [];
     const counts = result?.gapCounts || { total: 0, critical: 0, high: 0, medium: 0 };
@@ -43,6 +62,13 @@ function FindingsLedger({ result, onInspectNodeId }) {
     const filteredGaps = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         return gaps.filter((gap) => {
+            if (categoryFilter === 'APPROVAL_GATES') {
+                const cat = String(gap.category || '').toUpperCase();
+                const ctrl = String(gap.control || '').toUpperCase();
+                if (!APPROVAL_GATE_CATEGORIES.has(cat) && !APPROVAL_GATE_CONTROLS.has(ctrl)) {
+                    return false;
+                }
+            }
             const sev = String(gap?.severity || 'MEDIUM').toUpperCase();
             if (severityFilter !== 'ALL' && sev !== severityFilter) {
                 return false;
@@ -65,7 +91,7 @@ function FindingsLedger({ result, onInspectNodeId }) {
                 .toLowerCase();
             return haystack.includes(q);
         });
-    }, [gaps, searchQuery, severityFilter]);
+    }, [gaps, searchQuery, severityFilter, categoryFilter]);
 
     const getFilterCount = (key) => {
         if (key === 'ALL') return counts.total;
@@ -120,6 +146,17 @@ function FindingsLedger({ result, onInspectNodeId }) {
                 </div>
 
                 <div className="tv-filter-pills" role="group" aria-label="Severity filters">
+                    {categoryFilter === 'APPROVAL_GATES' && (
+                        <button
+                            type="button"
+                            className="tv-filter-pill is-active tv-filter-pill-scope"
+                            onClick={() => setCategoryFilter(null)}
+                            title="Clear approval & release gate filter"
+                        >
+                            <span>Approval &amp; Release Gates</span>
+                            <X size={11} strokeWidth={2} />
+                        </button>
+                    )}
                     {FILTER_OPTIONS.map((option) => {
                         const active = severityFilter === option.key;
                         return (
@@ -169,6 +206,7 @@ function FindingsLedger({ result, onInspectNodeId }) {
                         onClick={() => {
                             setSearchQuery('');
                             setSeverityFilter('ALL');
+                            setCategoryFilter(null);
                         }}
                     >
                         Reset Filters
@@ -233,6 +271,11 @@ function FindingsLedger({ result, onInspectNodeId }) {
                                                 <div className="tv-finding-sub">
                                                     <span className="tv-mono">{gap.gap_id}</span>
                                                     <span>{formatCategory(gap.category)}</span>
+                                                    {gap.is_custom && (
+                                                        <span className="tv-pill tv-pill-mono tv-pill-neutral" style={{ fontSize: 9.5, height: 17, padding: '0 5px' }}>
+                                                            Custom Scenario
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </td>
                                             <td className="tv-col-status">

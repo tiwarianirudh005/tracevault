@@ -40,6 +40,7 @@ function EvidenceDrawer({
     result,
     onClose,
     onNavigateNode,
+    isStandalone = false,
 }) {
     const [copied, setCopied] = useState(false);
 
@@ -118,9 +119,11 @@ function EvidenceDrawer({
     const statusMeta = getNodeStatusMeta(node.status);
     const TypeIcon = getNodeTypeIcon(node.node_type);
     const meta = node.metadata || {};
-    const externalUrl = node.node_type === 'jira_issue'
-        ? sanitizeExternalUrl(result?.issueMetaByKey?.[node.id]?.webUrl)
-        : sanitizeExternalUrl(meta.url);
+    const externalUrl = isStandalone
+        ? null
+        : (node.node_type === 'jira_issue'
+            ? sanitizeExternalUrl(result?.issueMetaByKey?.[node.id]?.webUrl)
+            : sanitizeExternalUrl(meta.url));
 
     const metadataEntries = Object.entries(meta).filter(([key, value]) => {
         if (key === 'url' || value === null || value === undefined || value === '') {
@@ -165,6 +168,11 @@ function EvidenceDrawer({
                                 <span className={`tv-dot tv-dot-${statusMeta.tone}`} />
                                 {statusMeta.label}
                             </span>
+                            {meta.is_custom && (
+                                <span className="tv-pill tv-pill-mono tv-pill-neutral" style={{ fontSize: 9.5 }}>
+                                    Custom Scenario
+                                </span>
+                            )}
                         </div>
                         <h2 className="tv-drawer-title">{node.label}</h2>
                         <div className="tv-drawer-id">

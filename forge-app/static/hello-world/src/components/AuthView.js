@@ -178,7 +178,7 @@ function AuthView({
                     onClick={onBackToLanding}
                 >
                     <ArrowLeft size={14} strokeWidth={1.75} />
-                    <span>Back to 3D Intro</span>
+                    <span>Back to Home</span>
                 </button>
 
                 <div className="tv-studio-index">
@@ -198,7 +198,7 @@ function AuthView({
                             <span className="tv-auth-brand-name">TRACEVAULT</span>
                             <span className="tv-auth-secure-tag">
                                 <ShieldCheck size={11} strokeWidth={1.8} />
-                                <span>LOCAL SESSION</span>
+                                <span>WORKSPACE ACCESS</span>
                             </span>
                         </div>
 
@@ -350,7 +350,7 @@ function AuthView({
                     </form>
 
                     <div className="tv-auth-divider">
-                        <span>or bypass sign-in</span>
+                        <span>or continue as guest</span>
                     </div>
 
                     <button
@@ -362,14 +362,7 @@ function AuthView({
                     </button>
 
                     <div className="tv-auth-card-foot">
-                        <button
-                            type="button"
-                            className="tv-auth-foot-link"
-                            onClick={onBackToLanding}
-                        >
-                            ← Back to 3D Intro
-                        </button>
-                        <span className="tv-auth-foot-note">Client-side only · No external auth</span>
+                        <span className="tv-auth-foot-note">Atlassian Forge Workspace</span>
                     </div>
                 </div>
             </div>

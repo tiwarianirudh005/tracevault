@@ -604,6 +604,9 @@ function VaultHardwareFallback() {
 function Landing3D({
     onGoToAuth,
     onSkipToDashboard,
+    onNavigateView = null,
+    hasAuditResult = false,
+    auditFindingsCount = 0,
 }) {
     const stageRef = useRef(null);
     const canvasRef = useRef(null);
@@ -858,6 +861,45 @@ function Landing3D({
                     <span className="tv-studio-brand-tag">RELEASE GATEKEEPER</span>
                 </div>
 
+                <nav className="tv-page-nav tv-page-nav-studio" aria-label="Primary pages">
+                    {[
+                        { id: 'home', label: 'Home', href: '#/home' },
+                        { id: 'overview', label: 'Overview', href: '#/overview' },
+                        {
+                            id: 'audit',
+                            label: 'Audit',
+                            href: '#/audit',
+                            badge: hasAuditResult ? auditFindingsCount : null,
+                        },
+                        { id: 'guardrails', label: 'Guardrails', href: '#/guardrails' },
+                    ].map((tab) => {
+                        const isActive = tab.id === 'home';
+                        return (
+                            <a
+                                key={tab.id}
+                                href={tab.href}
+                                className={`tv-page-nav-tab ${isActive ? 'is-active' : ''}`}
+                                aria-current={isActive ? 'page' : undefined}
+                                onClick={(e) => {
+                                    e.preventDefault();
+                                    if (onNavigateView) {
+                                        onNavigateView(tab.id);
+                                    } else if (tab.id !== 'home' && onSkipToDashboard) {
+                                        onSkipToDashboard();
+                                    }
+                                }}
+                            >
+                                <span>{tab.label}</span>
+                                {tab.badge !== null && tab.badge !== undefined && (
+                                    <span className={`tv-page-nav-badge ${tab.badge > 0 ? 'has-findings' : ''}`}>
+                                        {tab.badge}
+                                    </span>
+                                )}
+                            </a>
+                        );
+                    })}
+                </nav>
+
                 <div className="tv-studio-index">
                     <span className="tv-studio-index-num">01 — 03</span>
                     <span className="tv-studio-index-sep" aria-hidden="true">/</span>
@@ -873,7 +915,6 @@ function Landing3D({
                             <span className="tv-landing-status-dot" aria-hidden="true" />
                             <span>SYSTEM READY · V1.0</span>
                         </span>
-                        <span className="tv-landing-index-chip">01 — 03</span>
                     </div>
 
                     <h1 className="tv-landing-title">

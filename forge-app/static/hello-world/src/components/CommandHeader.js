@@ -1,16 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-    ArrowLeft,
-    Box,
     Braces,
     ChevronDown,
     Database,
     Download,
     FileText,
+    Home,
     Loader2,
     LogIn,
     LogOut,
     Play,
+    Plus,
     User,
 } from 'lucide-react';
 import { FRAMEWORK_OPTIONS } from '../utils/formatters';
@@ -67,15 +67,18 @@ function CommandHeader({
     framework,
     onFrameworkChange,
     onSeedDemo,
+    onOpenCustomData = null,
     onRunAudit,
     onExportMarkdown,
     onExportJson,
     isAuditing,
     isSeeding,
     hasAuditResult,
+    auditFindingsCount = 0,
     canRun,
     isStandalone = false,
-    activeView = 'home',
+    activeView = 'overview',
+    onNavigateView = null,
     onNavigateHome,
     user = null,
     onNavigateLanding = null,
@@ -121,9 +124,9 @@ function CommandHeader({
                 <button
                     type="button"
                     className="tv-brand tv-brand-btn"
-                    onClick={onNavigateHome}
-                    title="Back to Overview"
-                    aria-label="Back to TraceVault Overview"
+                    onClick={() => (onNavigateView ? onNavigateView('overview') : onNavigateHome && onNavigateHome())}
+                    title="Go to Overview"
+                    aria-label="Go to TraceVault Overview"
                 >
                     <span className="tv-brand-mark">
                         <TraceVaultMark />
@@ -139,18 +142,6 @@ function CommandHeader({
                 >
                     {projectKey || 'NO PROJECT'}
                 </span>
-
-                {activeView === 'audit' && onNavigateHome && (
-                    <button
-                        type="button"
-                        className="tv-btn tv-btn-outline tv-btn-sm tv-overview-btn"
-                        onClick={onNavigateHome}
-                        title="Back to Overview"
-                    >
-                        <ArrowLeft size={12} strokeWidth={1.75} />
-                        <span>Overview</span>
-                    </button>
-                )}
 
                 {isStandalone && (
                     <span
@@ -186,6 +177,43 @@ function CommandHeader({
                 </div>
             </div>
 
+            <nav className="tv-page-nav" aria-label="Primary pages">
+                {[
+                    { id: 'home', label: 'Home', href: '#/home' },
+                    { id: 'overview', label: 'Overview', href: '#/overview' },
+                    {
+                        id: 'audit',
+                        label: 'Audit',
+                        href: '#/audit',
+                        badge: hasAuditResult ? auditFindingsCount : null,
+                    },
+                    { id: 'guardrails', label: 'Guardrails', href: '#/guardrails' },
+                ].map((tab) => {
+                    const isActive = activeView === tab.id;
+                    return (
+                        <a
+                            key={tab.id}
+                            href={tab.href}
+                            className={`tv-page-nav-tab ${isActive ? 'is-active' : ''}`}
+                            aria-current={isActive ? 'page' : undefined}
+                            onClick={(e) => {
+                                e.preventDefault();
+                                if (onNavigateView) {
+                                    onNavigateView(tab.id);
+                                }
+                            }}
+                        >
+                            <span>{tab.label}</span>
+                            {tab.badge !== null && tab.badge !== undefined && (
+                                <span className={`tv-page-nav-badge ${tab.badge > 0 ? 'has-findings' : ''}`}>
+                                    {tab.badge}
+                                </span>
+                            )}
+                        </a>
+                    );
+                })}
+            </nav>
+
             <div className="tv-header-right">
                 <button
                     type="button"
@@ -201,6 +229,19 @@ function CommandHeader({
                     )}
                     <span>{isSeeding ? 'Seeding...' : 'Seed Demo Data'}</span>
                 </button>
+
+                {onOpenCustomData && (
+                    <button
+                        type="button"
+                        className="tv-btn tv-btn-outline"
+                        disabled={busy}
+                        onClick={onOpenCustomData}
+                        title="Add your own custom Jira ticket scenario to evaluate alongside live/seeded data"
+                    >
+                        <Plus size={14} strokeWidth={1.75} />
+                        <span>Add Custom Data</span>
+                    </button>
+                )}
 
                 <div className="tv-dropdown" ref={dropdownRef}>
                     <button
@@ -292,7 +333,7 @@ function CommandHeader({
                                     {user ? user.name : 'Guest'}
                                 </div>
                                 <div className="tv-user-menu-sub">
-                                    {user ? user.email : 'Local guest session'}
+                                    {user ? (user.email || user.role) : 'Guest Workspace'}
                                 </div>
                                 {user?.role && (
                                     <span className="tv-user-menu-role">{user.role}</span>
@@ -310,10 +351,9 @@ function CommandHeader({
                                     }}
                                 >
                                     <span className="tv-dropdown-item-left">
-                                        <Box size={14} strokeWidth={1.5} />
-                                        <span>3D Intro</span>
+                                        <Home size={14} strokeWidth={1.5} />
+                                        <span>Home</span>
                                     </span>
-                                    <span className="tv-dropdown-ext">01</span>
                                 </button>
                             )}
 
@@ -346,7 +386,6 @@ function CommandHeader({
                                         <LogIn size={14} strokeWidth={1.5} />
                                         <span>Sign In</span>
                                     </span>
-                                    <span className="tv-dropdown-ext">02</span>
                                 </button>
                             ) : null}
                         </div>
