@@ -1,12 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+    ArrowLeft,
+    Box,
     Braces,
     ChevronDown,
     Database,
     Download,
     FileText,
     Loader2,
+    LogIn,
+    LogOut,
     Play,
+    User,
 } from 'lucide-react';
 import { FRAMEWORK_OPTIONS } from '../utils/formatters';
 
@@ -42,6 +47,21 @@ function TraceVaultMark() {
     );
 }
 
+function getUserInitials(user) {
+    if (!user || !user.name) return 'G';
+    const parts = user.name.trim().split(/\s+/).filter(Boolean);
+    if (parts.length === 0) return 'G';
+    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+    return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function getShortDisplayName(user) {
+    if (!user || !user.name) return 'Guest';
+    const trimmed = user.name.trim();
+    const first = trimmed.split(/\s+/)[0] || trimmed;
+    return first.length > 14 ? `${first.slice(0, 12)}…` : first;
+}
+
 function CommandHeader({
     projectKey,
     framework,
@@ -54,22 +74,35 @@ function CommandHeader({
     isSeeding,
     hasAuditResult,
     canRun,
+    isStandalone = false,
+    activeView = 'home',
+    onNavigateHome,
+    user = null,
+    onNavigateLanding = null,
+    onNavigateAuth = null,
+    onSignOut = null,
 }) {
     const [exportOpen, setExportOpen] = useState(false);
+    const [userMenuOpen, setUserMenuOpen] = useState(false);
     const dropdownRef = useRef(null);
+    const userDropdownRef = useRef(null);
 
     useEffect(() => {
-        if (!exportOpen) {
+        if (!exportOpen && !userMenuOpen) {
             return undefined;
         }
         function handleClickOutside(event) {
-            if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
+            if (exportOpen && dropdownRef.current && !dropdownRef.current.contains(event.target)) {
                 setExportOpen(false);
+            }
+            if (userMenuOpen && userDropdownRef.current && !userDropdownRef.current.contains(event.target)) {
+                setUserMenuOpen(false);
             }
         }
         function handleKeyDown(event) {
             if (event.key === 'Escape') {
                 setExportOpen(false);
+                setUserMenuOpen(false);
             }
         }
         document.addEventListener('mousedown', handleClickOutside);
@@ -78,19 +111,25 @@ function CommandHeader({
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('keydown', handleKeyDown);
         };
-    }, [exportOpen]);
+    }, [exportOpen, userMenuOpen]);
 
     const busy = isAuditing || isSeeding;
 
     return (
         <header className="tv-header">
             <div className="tv-header-left">
-                <div className="tv-brand">
+                <button
+                    type="button"
+                    className="tv-brand tv-brand-btn"
+                    onClick={onNavigateHome}
+                    title="Back to Overview"
+                    aria-label="Back to TraceVault Overview"
+                >
                     <span className="tv-brand-mark">
                         <TraceVaultMark />
                     </span>
                     <span className="tv-brand-name">TraceVault</span>
-                </div>
+                </button>
 
                 <span className="tv-header-divider" aria-hidden="true" />
 
@@ -100,6 +139,28 @@ function CommandHeader({
                 >
                     {projectKey || 'NO PROJECT'}
                 </span>
+
+                {activeView === 'audit' && onNavigateHome && (
+                    <button
+                        type="button"
+                        className="tv-btn tv-btn-outline tv-btn-sm tv-overview-btn"
+                        onClick={onNavigateHome}
+                        title="Back to Overview"
+                    >
+                        <ArrowLeft size={12} strokeWidth={1.75} />
+                        <span>Overview</span>
+                    </button>
+                )}
+
+                {isStandalone && (
+                    <span
+                        className="tv-preview-pill"
+                        title="Running outside Jira on localhost with simulated compliance data"
+                    >
+                        <span className="tv-preview-dot" aria-hidden="true" />
+                        <span>Local Preview</span>
+                    </span>
+                )}
 
                 <div
                     className="tv-segmented"
@@ -205,6 +266,92 @@ function CommandHeader({
                     )}
                     <span>{isAuditing ? 'Auditing...' : 'Run Audit'}</span>
                 </button>
+
+                <span className="tv-header-divider" aria-hidden="true" />
+
+                <div className="tv-dropdown" ref={userDropdownRef}>
+                    <button
+                        type="button"
+                        className="tv-user-badge"
+                        aria-haspopup="menu"
+                        aria-expanded={userMenuOpen}
+                        onClick={() => setUserMenuOpen((prev) => !prev)}
+                        title={user ? `${user.name}${user.role ? ` · ${user.role}` : ''}` : 'Guest session'}
+                    >
+                        <span className={`tv-user-avatar ${user ? 'is-signed-in' : ''}`} aria-hidden="true">
+                            {user ? getUserInitials(user) : <User size={11} strokeWidth={2} />}
+                        </span>
+                        <span className="tv-user-name">{getShortDisplayName(user)}</span>
+                        <ChevronDown size={12} strokeWidth={1.75} className="tv-user-chevron" />
+                    </button>
+
+                    {userMenuOpen && (
+                        <div className="tv-dropdown-menu tv-user-menu" role="menu">
+                            <div className="tv-user-menu-head">
+                                <div className="tv-user-menu-name">
+                                    {user ? user.name : 'Guest'}
+                                </div>
+                                <div className="tv-user-menu-sub">
+                                    {user ? user.email : 'Local guest session'}
+                                </div>
+                                {user?.role && (
+                                    <span className="tv-user-menu-role">{user.role}</span>
+                                )}
+                            </div>
+
+                            {onNavigateLanding && (
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="tv-dropdown-item"
+                                    onClick={() => {
+                                        setUserMenuOpen(false);
+                                        onNavigateLanding();
+                                    }}
+                                >
+                                    <span className="tv-dropdown-item-left">
+                                        <Box size={14} strokeWidth={1.5} />
+                                        <span>3D Intro</span>
+                                    </span>
+                                    <span className="tv-dropdown-ext">01</span>
+                                </button>
+                            )}
+
+                            {user && onSignOut ? (
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="tv-dropdown-item tv-dropdown-item-danger"
+                                    onClick={() => {
+                                        setUserMenuOpen(false);
+                                        onSignOut();
+                                    }}
+                                >
+                                    <span className="tv-dropdown-item-left">
+                                        <LogOut size={14} strokeWidth={1.5} />
+                                        <span>Sign Out</span>
+                                    </span>
+                                </button>
+                            ) : onNavigateAuth ? (
+                                <button
+                                    type="button"
+                                    role="menuitem"
+                                    className="tv-dropdown-item"
+                                    onClick={() => {
+                                        setUserMenuOpen(false);
+                                        onNavigateAuth();
+                                    }}
+                                >
+                                    <span className="tv-dropdown-item-left">
+                                        <LogIn size={14} strokeWidth={1.5} />
+                                        <span>Sign In</span>
+                                    </span>
+                                    <span className="tv-dropdown-ext">02</span>
+                                </button>
+                            ) : null}
+                        </div>
+                    )}
+                </div>
             </div>
         </header>
     );

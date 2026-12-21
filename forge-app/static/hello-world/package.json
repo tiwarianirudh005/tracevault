@@ -8,7 +8,8 @@
     "@forge/bridge": "7.5.1-next.6",
     "lucide-react": "^0.469.0",
     "react": "^16",
-    "react-dom": "^16"
+    "react-dom": "^16",
+    "three": "^0.188.0"
   },
   "scripts": {
     "start": "react-scripts start",

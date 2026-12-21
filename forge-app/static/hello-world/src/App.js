@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { invoke, view } from '@forge/bridge';
 import { GitBranch, ListChecks } from 'lucide-react';
+import { enableHostTheme, invokeBridge, isStandalone } from './utils/forgeBridge';
 
 import CommandHeader from './components/CommandHeader';
+import Landing3D from './components/Landing3D';
+import AuthView, { clearStoredUser, readStoredUser } from './components/AuthView';
 import AuditProgress from './components/AuditProgress';
 import TelemetryStrip from './components/TelemetryStrip';
 import TraceabilityMap, { buildGraphModel } from './components/TraceabilityMap';
@@ -23,6 +25,13 @@ import {
     triggerFileDownload,
 } from './utils/formatters';
 
+const VIEW_ORDER = {
+    landing: 0,
+    auth: 1,
+    home: 2,
+    audit: 3,
+};
+
 function App() {
     const [contextLoading, setContextLoading] = useState(true);
     const [projectContext, setProjectContext] = useState({
@@ -33,7 +42,11 @@ function App() {
     });
 
     const [framework, setFramework] = useState('SOC2');
+    const [activeView, setActiveView] = useState('landing');
+    const [viewDirection, setViewDirection] = useState('forward');
+    const [user, setUser] = useState(() => readStoredUser());
     const [activeTab, setActiveTab] = useState('map');
+    const [tabDirection, setTabDirection] = useState('forward');
 
     const [isAuditing, setIsAuditing] = useState(false);
     const [isSeeding, setIsSeeding] = useState(false);
@@ -45,18 +58,10 @@ function App() {
 
     const [drawerSelection, setDrawerSelection] = useState(null);
 
-    // Enable Atlassian Jira Light / Dark theme tokens on mount.
+    // Enable Atlassian Jira Light / Dark theme tokens on mount, or apply
+    // light fallback tokens when running in standalone localhost preview.
     useEffect(() => {
-        try {
-            const maybePromise = view?.theme?.enable?.();
-            if (maybePromise && typeof maybePromise.catch === 'function') {
-                maybePromise.catch(() => {
-                    // Fallback CSS variables handle theming when host theme API is unavailable.
-                });
-            }
-        } catch {
-            // Safe fallback outside Forge host environment.
-        }
+        enableHostTheme();
     }, []);
 
     // Load active Jira project context from Forge resolver.
@@ -66,7 +71,7 @@ function App() {
         async function loadContext() {
             setContextLoading(true);
             try {
-                const res = await invoke('getProjectContext');
+                const res = await invokeBridge('getProjectContext');
                 if (cancelled) return;
                 if (res && res.ok !== false) {
                     setProjectContext({
@@ -113,7 +118,7 @@ function App() {
         setDismissedConfluenceNote(false);
 
         try {
-            const res = await invoke('runAudit', {
+            const res = await invokeBridge('runAudit', {
                 projectKey: key,
                 framework: fw,
             });
@@ -122,6 +127,8 @@ function App() {
                 const normalized = normalizeAuditResult(res);
                 setAuditResult(normalized);
                 setDrawerSelection(null);
+                setViewDirection('forward');
+                setActiveView('audit');
             } else {
                 setErrorState(res?.error || {
                     code: 'AUDIT_FAILED',
@@ -160,7 +167,7 @@ function App() {
         setSeedResult(null);
 
         try {
-            const res = await invoke('seedDemoWorkspace', { projectKey: key });
+            const res = await invokeBridge('seedDemoWorkspace', { projectKey: key });
             if (res && res.ok) {
                 setSeedResult(res);
             } else {
@@ -210,10 +217,65 @@ function App() {
         });
     }, []);
 
+    const scrollToTop = useCallback(() => {
+        if (typeof window === 'undefined' || typeof window.scrollTo !== 'function') {
+            return;
+        }
+        const reduced = typeof window.matchMedia === 'function'
+            && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+    }, []);
+
+    const navigateToView = useCallback((nextView) => {
+        setDrawerSelection(null);
+        setActiveView((prevView) => {
+            const prevIdx = VIEW_ORDER[prevView] ?? 0;
+            const nextIdx = VIEW_ORDER[nextView] ?? 0;
+            setViewDirection(nextIdx >= prevIdx ? 'forward' : 'backward');
+            return nextView;
+        });
+        scrollToTop();
+    }, [scrollToTop]);
+
+    const handleNavigateLanding = useCallback(() => {
+        navigateToView('landing');
+    }, [navigateToView]);
+
+    const handleNavigateAuth = useCallback(() => {
+        navigateToView('auth');
+    }, [navigateToView]);
+
+    const handleNavigateHome = useCallback(() => {
+        navigateToView('home');
+    }, [navigateToView]);
+
+    const handleAuthenticated = useCallback((profile) => {
+        setUser(profile);
+        navigateToView('home');
+    }, [navigateToView]);
+
+    const handleSignOut = useCallback(() => {
+        clearStoredUser();
+        setUser(null);
+        navigateToView('auth');
+    }, [navigateToView]);
+
+    const handleViewLatestAudit = useCallback(() => {
+        if (!auditResult) return;
+        navigateToView('audit');
+    }, [auditResult, navigateToView]);
+
+    const handleTabChange = useCallback((nextTab) => {
+        if (nextTab === activeTab) return;
+        setTabDirection(nextTab === 'ledger' ? 'forward' : 'backward');
+        setActiveTab(nextTab);
+    }, [activeTab]);
+
     const handleInspectNodeId = useCallback((nodeId) => {
         if (!auditResult || !nodeId) return;
         const model = buildGraphModel(auditResult);
         const targetNode = model.nodeMap.get(nodeId);
+        setTabDirection('backward');
         setActiveTab('map');
         if (targetNode) {
             setDrawerSelection({
@@ -235,6 +297,40 @@ function App() {
     const totalGaps = auditResult?.gapCounts?.total || 0;
     const hasCritical = (auditResult?.gapCounts?.critical || 0) > 0;
 
+    if (activeView === 'landing') {
+        return (
+            <div className="tv-shell tv-shell-studio">
+                <div
+                    key="view-landing"
+                    className={`tv-view-stage tv-view-studio ${viewDirection === 'backward' ? 'tv-slide-backward' : 'tv-slide-forward'}`}
+                >
+                    <Landing3D
+                        onGoToAuth={handleNavigateAuth}
+                        onSkipToDashboard={handleNavigateHome}
+                    />
+                </div>
+            </div>
+        );
+    }
+
+    if (activeView === 'auth') {
+        return (
+            <div className="tv-shell tv-shell-studio">
+                <div
+                    key="view-auth"
+                    className={`tv-view-stage tv-view-studio ${viewDirection === 'backward' ? 'tv-slide-backward' : 'tv-slide-forward'}`}
+                >
+                    <AuthView
+                        existingUser={user}
+                        onAuthenticated={handleAuthenticated}
+                        onSkipToDashboard={handleNavigateHome}
+                        onBackToLanding={handleNavigateLanding}
+                    />
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="tv-shell">
             <CommandHeader
@@ -249,6 +345,13 @@ function App() {
                 isSeeding={isSeeding}
                 hasAuditResult={Boolean(auditResult)}
                 canRun={Boolean(projectKey) && !contextLoading}
+                isStandalone={isStandalone}
+                activeView={activeView}
+                onNavigateHome={handleNavigateHome}
+                user={user}
+                onNavigateLanding={handleNavigateLanding}
+                onNavigateAuth={handleNavigateAuth}
+                onSignOut={handleSignOut}
             />
 
             <AuditProgress isAuditing={isAuditing} isSeeding={isSeeding} />
@@ -283,18 +386,28 @@ function App() {
                 <LoadingWorkspaceState />
             ) : !projectKey ? (
                 <MissingProjectState />
-            ) : !auditResult ? (
-                <EmptyWorkspaceState
-                    projectKey={projectKey}
-                    projectName={projectContext.projectName}
-                    framework={framework}
-                    onSeedDemo={handleSeedDemo}
-                    onRunAudit={() => executeAudit(framework)}
-                    isAuditing={isAuditing}
-                    isSeeding={isSeeding}
-                />
+            ) : activeView === 'home' || !auditResult ? (
+                <div
+                    key="view-home"
+                    className={`tv-view-stage ${viewDirection === 'backward' ? 'tv-slide-backward' : 'tv-slide-forward'}`}
+                >
+                    <EmptyWorkspaceState
+                        projectKey={projectKey}
+                        projectName={projectContext.projectName}
+                        framework={framework}
+                        onSeedDemo={handleSeedDemo}
+                        onRunAudit={() => executeAudit(framework)}
+                        onViewLatestAudit={auditResult ? handleViewLatestAudit : null}
+                        hasAuditResult={Boolean(auditResult)}
+                        isAuditing={isAuditing}
+                        isSeeding={isSeeding}
+                    />
+                </div>
             ) : (
-                <>
+                <div
+                    key="view-audit"
+                    className={`tv-view-stage tv-view-audit ${viewDirection === 'backward' ? 'tv-slide-backward' : 'tv-slide-forward'}`}
+                >
                     <TelemetryStrip result={auditResult} />
 
                     <div className="tv-tabs-bar">
@@ -304,7 +417,7 @@ function App() {
                                 role="tab"
                                 aria-selected={activeTab === 'map'}
                                 className={`tv-tab ${activeTab === 'map' ? 'is-active' : ''}`}
-                                onClick={() => setActiveTab('map')}
+                                onClick={() => handleTabChange('map')}
                             >
                                 <GitBranch size={14} strokeWidth={1.5} />
                                 <span>Traceability Map</span>
@@ -316,7 +429,7 @@ function App() {
                                 role="tab"
                                 aria-selected={activeTab === 'ledger'}
                                 className={`tv-tab ${activeTab === 'ledger' ? 'is-active' : ''}`}
-                                onClick={() => setActiveTab('ledger')}
+                                onClick={() => handleTabChange('ledger')}
                             >
                                 <ListChecks size={14} strokeWidth={1.5} />
                                 <span>Findings Ledger</span>
@@ -332,20 +445,25 @@ function App() {
                     </div>
 
                     <main className="tv-workspace">
-                        {activeTab === 'map' ? (
-                            <TraceabilityMap
-                                result={auditResult}
-                                selectedNodeId={drawerSelection?.node?.id || null}
-                                onSelectNode={handleSelectNode}
-                            />
-                        ) : (
-                            <FindingsLedger
-                                result={auditResult}
-                                onInspectNodeId={handleInspectNodeId}
-                            />
-                        )}
+                        <div
+                            key={activeTab}
+                            className={`tv-tab-panel ${tabDirection === 'backward' ? 'tv-slide-backward' : 'tv-slide-forward'}`}
+                        >
+                            {activeTab === 'map' ? (
+                                <TraceabilityMap
+                                    result={auditResult}
+                                    selectedNodeId={drawerSelection?.node?.id || null}
+                                    onSelectNode={handleSelectNode}
+                                />
+                            ) : (
+                                <FindingsLedger
+                                    result={auditResult}
+                                    onInspectNodeId={handleInspectNodeId}
+                                />
+                            )}
+                        </div>
                     </main>
-                </>
+                </div>
             )}
 
             <EvidenceDrawer

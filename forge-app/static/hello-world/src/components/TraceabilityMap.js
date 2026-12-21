@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     Maximize2,
     Minus,
@@ -11,13 +11,27 @@ import {
     stripIssuePrefix,
 } from '../utils/formatters';
 
-const NODE_W = 248;
-const NODE_H = 70;
+const DEFAULT_NODE_W = 248;
+const NODE_H = 72;
 const NODE_GAP_Y = 18;
-const COL_GAP_X = 128;
+const DEFAULT_COL_GAP_X = 128;
 const PAD_X = 28;
 const PAD_TOP = 54;
 const PAD_BOTTOM = 30;
+const MIN_CANVAS_WIDTH = 940;
+
+function computeLayoutMetrics(containerWidth) {
+    const safeWidth = typeof containerWidth === 'number' && Number.isFinite(containerWidth) && containerWidth > 0
+        ? containerWidth
+        : (PAD_X * 2 + DEFAULT_NODE_W * 3 + DEFAULT_COL_GAP_X * 2);
+    const targetWidth = Math.max(MIN_CANVAS_WIDTH, Math.floor(safeWidth));
+    const innerW = targetWidth - PAD_X * 2;
+    const initialGap = Math.max(84, Math.min(180, Math.round(innerW * 0.13)));
+    const nodeW = Math.max(DEFAULT_NODE_W, Math.min(360, Math.floor((innerW - initialGap * 2) / 3)));
+    const colGapX = Math.max(76, Math.floor((innerW - nodeW * 3) / 2));
+    const canvasWidth = PAD_X * 2 + nodeW * 3 + colGapX * 2;
+    return { nodeW, colGapX, canvasWidth };
+}
 
 const ZOOM_MIN = 0.6;
 const ZOOM_MAX = 1.6;
@@ -40,7 +54,8 @@ function truncate(text, maxLen) {
     return `${str.slice(0, Math.max(0, maxLen - 1)).trim()}...`;
 }
 
-export function buildGraphModel(result) {
+export function buildGraphModel(result, containerWidth) {
+    const { nodeW, colGapX, canvasWidth } = computeLayoutMetrics(containerWidth);
     const rawNodes = Array.isArray(result?.graphNodes) ? result.graphNodes : [];
     const rawEdges = Array.isArray(result?.graphEdges) ? result.graphEdges : [];
     const gaps = Array.isArray(result?.gaps) ? result.gaps : [];
@@ -231,7 +246,6 @@ export function buildGraphModel(result) {
     ];
 
     const maxRows = Math.max(1, issues.length, docs.length, approvers.length);
-    const canvasWidth = PAD_X * 2 + NODE_W * 3 + COL_GAP_X * 2;
     const bodyHeight = maxRows * NODE_H + Math.max(0, maxRows - 1) * NODE_GAP_Y;
     const canvasHeight = PAD_TOP + bodyHeight + PAD_BOTTOM;
 
@@ -239,7 +253,7 @@ export function buildGraphModel(result) {
     const colPositions = [];
 
     columns.forEach((col, colIdx) => {
-        const x = PAD_X + colIdx * (NODE_W + COL_GAP_X);
+        const x = PAD_X + colIdx * (nodeW + colGapX);
         const colHeight = col.nodes.length * NODE_H + Math.max(0, col.nodes.length - 1) * NODE_GAP_Y;
         const offsetY = PAD_TOP + Math.max(0, (bodyHeight - colHeight) / 2);
 
@@ -251,7 +265,7 @@ export function buildGraphModel(result) {
                 x,
                 y,
                 colIdx,
-                cx: x + NODE_W / 2,
+                cx: x + nodeW / 2,
                 cy: y + NODE_H / 2,
             });
         });
@@ -279,6 +293,8 @@ export function buildGraphModel(result) {
         positions,
         outgoing,
         incoming,
+        nodeW,
+        colGapX,
         canvasWidth,
         canvasHeight,
         missingDocCount,
@@ -324,14 +340,14 @@ function computeConnectedSet(startId, outgoing, incoming) {
     return { nodes, edgeIds };
 }
 
-function buildEdgePath(fromPos, toPos) {
+function buildEdgePath(fromPos, toPos, nodeW) {
     const sameColumn = fromPos.colIdx === toPos.colIdx;
     const leftToRight = fromPos.colIdx <= toPos.colIdx;
 
     if (sameColumn) {
-        const startX = fromPos.x + NODE_W;
+        const startX = fromPos.x + nodeW;
         const startY = fromPos.cy;
-        const endX = toPos.x + NODE_W;
+        const endX = toPos.x + nodeW;
         const endY = toPos.cy;
         const bulge = 36;
         return {
@@ -345,9 +361,9 @@ function buildEdgePath(fromPos, toPos) {
         };
     }
 
-    const startX = leftToRight ? fromPos.x + NODE_W : fromPos.x;
+    const startX = leftToRight ? fromPos.x + nodeW : fromPos.x;
     const startY = fromPos.cy;
-    const endX = leftToRight ? toPos.x : toPos.x + NODE_W;
+    const endX = leftToRight ? toPos.x : toPos.x + nodeW;
     const endY = toPos.cy;
     const span = Math.abs(endX - startX);
     const controlOffset = Math.max(48, span * 0.42);
@@ -365,21 +381,21 @@ function buildEdgePath(fromPos, toPos) {
     };
 }
 
-function getNodeSubtitle(node) {
+function getNodeSubtitle(node, maxLen = 31) {
     const meta = node.metadata || {};
     if (node.node_type === 'jira_issue') {
-        return truncate(stripIssuePrefix(node), 31);
+        return truncate(stripIssuePrefix(node), maxLen);
     }
     if (node.node_type === 'confluence_page') {
-        return truncate(node.label, 31);
+        return truncate(node.label, maxLen);
     }
     if (node.node_type === 'missing') {
-        return truncate(meta.reason || 'Compliance evidence gap', 31);
+        return truncate(meta.reason || 'Compliance evidence gap', maxLen);
     }
-    return truncate(meta.role || 'Sign-off role / reviewer', 31);
+    return truncate(meta.role || 'Sign-off role / reviewer', maxLen);
 }
 
-function getNodeMetaLine(node) {
+function getNodeMetaLine(node, maxLen = 30) {
     const meta = node.metadata || {};
     if (node.node_type === 'jira_issue') {
         const parts = [];
@@ -387,7 +403,7 @@ function getNodeMetaLine(node) {
         if (meta.approval_status && meta.approval_status !== 'Unspecified') {
             parts.push(String(meta.approval_status));
         }
-        return truncate(parts.join(' · ') || 'Jira issue', 30);
+        return truncate(parts.join(' · ') || 'Jira issue', maxLen);
     }
     if (node.node_type === 'confluence_page') {
         const pType = meta.page_type ? String(meta.page_type).toUpperCase() : 'DOC';
@@ -403,24 +419,61 @@ function getNodeMetaLine(node) {
     return node.status === 'VERIFIED' ? 'VERIFIED SIGN-OFF' : 'ASSIGNED';
 }
 
-function getNodeKeyText(node) {
+function getNodeKeyText(node, maxLen = 22) {
     if (node.node_type === 'jira_issue') {
-        return truncate(node.id, 18);
+        return truncate(node.id, Math.min(maxLen, 18));
     }
     if (node.node_type === 'confluence_page') {
-        return truncate(`PAGE-${node.id}`, 18);
+        return truncate(`PAGE-${node.id}`, Math.min(maxLen, 18));
     }
     if (node.node_type === 'missing') {
-        return truncate(node.label, 22);
+        return truncate(node.label, maxLen);
     }
-    return truncate(node.label, 22);
+    return truncate(node.label, maxLen);
 }
 
 function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
     const [hoveredNodeId, setHoveredNodeId] = useState(null);
     const [zoom, setZoom] = useState(1);
+    const viewportRef = useRef(null);
+    const [viewportWidth, setViewportWidth] = useState(0);
 
-    const model = useMemo(() => buildGraphModel(result), [result]);
+    useEffect(() => {
+        const node = viewportRef.current;
+        if (!node) {
+            return undefined;
+        }
+
+        const measure = () => {
+            const available = Math.max(0, Math.floor(node.clientWidth - 40));
+            setViewportWidth((prev) => (prev === available ? prev : available));
+        };
+
+        measure();
+
+        let resizeObserver = null;
+        if (typeof ResizeObserver !== 'undefined') {
+            resizeObserver = new ResizeObserver(measure);
+            resizeObserver.observe(node);
+        }
+        window.addEventListener('resize', measure);
+
+        return () => {
+            if (resizeObserver) {
+                resizeObserver.disconnect();
+            }
+            window.removeEventListener('resize', measure);
+        };
+    }, []);
+
+    const model = useMemo(
+        () => buildGraphModel(result, viewportWidth || undefined),
+        [result, viewportWidth]
+    );
+    const nodeW = model.nodeW;
+    const colGapX = model.colGapX;
+    const subtitleMax = Math.max(29, Math.floor((nodeW - 24) / 6.7));
+    const keyMax = Math.max(20, Math.floor((nodeW - 92) / 6.8));
 
     const activeFocusId = hoveredNodeId || selectedNodeId;
     const connected = useMemo(() => {
@@ -522,11 +575,12 @@ function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
                 </div>
             </div>
 
-            <div className="tv-map-viewport">
+            <div className="tv-map-viewport" ref={viewportRef}>
                 <div
                     className="tv-map-stage"
                     style={{
-                        width: Math.round(model.canvasWidth * zoom),
+                        width: zoom === 1 ? '100%' : Math.round(model.canvasWidth * zoom),
+                        minWidth: Math.round(model.canvasWidth * zoom),
                         height: Math.round(model.canvasHeight * zoom),
                     }}
                 >
@@ -538,6 +592,8 @@ function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
                         style={{
                             transform: `scale(${zoom})`,
                             transformOrigin: 'top left',
+                            display: 'block',
+                            margin: '0 auto',
                         }}
                         role="img"
                         aria-label={`Traceability DAG for ${result?.projectKey || 'project'}`}
@@ -553,7 +609,7 @@ function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
                                     {col.title}
                                 </text>
                                 <text
-                                    x={col.x + NODE_W}
+                                    x={col.x + nodeW}
                                     y={24}
                                     textAnchor="end"
                                     className="tv-dag-col-count"
@@ -563,15 +619,15 @@ function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
                                 <line
                                     x1={col.x}
                                     y1={34}
-                                    x2={col.x + NODE_W}
+                                    x2={col.x + nodeW}
                                     y2={34}
                                     className="tv-dag-col-divider"
                                 />
                                 {idx < model.columns.length - 1 && (
                                     <line
-                                        x1={col.x + NODE_W + COL_GAP_X / 2}
+                                        x1={col.x + nodeW + colGapX / 2}
                                         y1={14}
-                                        x2={col.x + NODE_W + COL_GAP_X / 2}
+                                        x2={col.x + nodeW + colGapX / 2}
                                         y2={model.canvasHeight - 14}
                                         className="tv-dag-col-divider"
                                         strokeDasharray="3 5"
@@ -588,7 +644,7 @@ function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
                                 const toPos = model.positions.get(edge.target);
                                 if (!fromPos || !toPos) return null;
 
-                                const geom = buildEdgePath(fromPos, toPos);
+                                const geom = buildEdgePath(fromPos, toPos, nodeW);
                                 const isMissing = !edge.verified || edge.synthesized;
                                 const isHighlighted = connected ? connected.edgeIds.has(edge.id) : false;
                                 const isDimmed = connected ? !isHighlighted : false;
@@ -685,7 +741,7 @@ function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
                                             }}
                                         >
                                             <rect
-                                                width={NODE_W}
+                                                width={nodeW}
                                                 height={NODE_H}
                                                 rx="5"
                                                 className="tv-dag-node-card"
@@ -702,10 +758,10 @@ function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
 
                                             {/* Top line: key + compact status pill */}
                                             <text x="12" y="21" className="tv-dag-node-key">
-                                                {getNodeKeyText(node)}
+                                                {getNodeKeyText(node, keyMax)}
                                             </text>
                                             <rect
-                                                x={NODE_W - pillW - 10}
+                                                x={nodeW - pillW - 10}
                                                 y="9"
                                                 width={pillW}
                                                 height="16"
@@ -727,7 +783,7 @@ function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
                                                 strokeWidth="0.8"
                                             />
                                             <text
-                                                x={NODE_W - pillW / 2 - 10}
+                                                x={nodeW - pillW / 2 - 10}
                                                 y="20"
                                                 textAnchor="middle"
                                                 fontSize="9"
@@ -745,13 +801,13 @@ function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
                                             </text>
 
                                             {/* Middle line: summary / title */}
-                                            <text x="12" y="40" className="tv-dag-node-title">
-                                                {getNodeSubtitle(node)}
+                                            <text x="12" y="41" className="tv-dag-node-title">
+                                                {getNodeSubtitle(node, subtitleMax)}
                                             </text>
 
                                             {/* Bottom line: concise metadata */}
-                                            <text x="12" y="57" className="tv-dag-node-meta">
-                                                {getNodeMetaLine(node)}
+                                            <text x="12" y="58" className="tv-dag-node-meta">
+                                                {getNodeMetaLine(node, subtitleMax)}
                                             </text>
 
                                             {/* Connection ports */}
@@ -765,7 +821,7 @@ function TraceabilityMap({ result, selectedNodeId, onSelectNode }) {
                                             )}
                                             {hasOutgoing && (
                                                 <circle
-                                                    cx={NODE_W}
+                                                    cx={nodeW}
                                                     cy={NODE_H / 2}
                                                     r="3.2"
                                                     className={`tv-dag-port ${outVerified ? 'is-verified' : 'is-missing'}`}

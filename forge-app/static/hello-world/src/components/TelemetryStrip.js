@@ -12,6 +12,7 @@ import {
     getTwgStatusMeta,
     getVerdictMeta,
 } from '../utils/formatters';
+import { useScrollReveal } from '../utils/useScrollReveal';
 
 function ScoreRing({ score, tone }) {
     const size = 52;
@@ -46,6 +47,11 @@ function ScoreRing({ score, tone }) {
 }
 
 function TelemetryStrip({ result }) {
+    const { ref, isVisible } = useScrollReveal({
+        threshold: 0.05,
+        fallbackMs: 600,
+    });
+
     if (!result) {
         return null;
     }
@@ -55,7 +61,11 @@ function TelemetryStrip({ result }) {
     const counts = result.gapCounts || { total: 0, critical: 0, high: 0, medium: 0 };
 
     return (
-        <section className="tv-telemetry" aria-label="Audit telemetry">
+        <section
+            ref={ref}
+            className={`tv-telemetry tv-reveal ${isVisible ? 'is-visible' : ''}`}
+            aria-label="Audit telemetry"
+        >
             {/* 1. Readiness Score */}
             <div className="tv-metric">
                 <div className="tv-metric-label">
