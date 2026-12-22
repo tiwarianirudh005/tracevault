@@ -179,25 +179,23 @@ function CommandHeader({
 
             <nav className="tv-page-nav" aria-label="Primary pages">
                 {[
-                    { id: 'home', label: 'Home', href: '#/home' },
-                    { id: 'overview', label: 'Overview', href: '#/overview' },
+                    { id: 'home', label: 'Home' },
+                    { id: 'overview', label: 'Overview' },
                     {
                         id: 'audit',
                         label: 'Audit',
-                        href: '#/audit',
                         badge: hasAuditResult ? auditFindingsCount : null,
                     },
-                    { id: 'guardrails', label: 'Guardrails', href: '#/guardrails' },
+                    { id: 'guardrails', label: 'Guardrails' },
                 ].map((tab) => {
                     const isActive = activeView === tab.id;
                     return (
-                        <a
+                        <button
                             key={tab.id}
-                            href={tab.href}
+                            type="button"
                             className={`tv-page-nav-tab ${isActive ? 'is-active' : ''}`}
                             aria-current={isActive ? 'page' : undefined}
-                            onClick={(e) => {
-                                e.preventDefault();
+                            onClick={() => {
                                 if (onNavigateView) {
                                     onNavigateView(tab.id);
                                 }
@@ -209,7 +207,7 @@ function CommandHeader({
                                     {tab.badge}
                                 </span>
                             )}
-                        </a>
+                        </button>
                     );
                 })}
             </nav>

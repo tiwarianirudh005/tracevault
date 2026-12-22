@@ -633,6 +633,11 @@ function Landing3D({
         let resizeObserver = null;
         let disposed = false;
 
+        let handleContextLost = null;
+        let updateSize = null;
+        let handlePointerMove = null;
+        let handlePointerLeave = null;
+
         const disposables = { textures: [] };
 
         try {
@@ -651,155 +656,171 @@ function Landing3D({
                 renderer.toneMappingExposure = 1.08;
             }
             renderer.setClearColor(0x000000, 0);
-        } catch (_err) {
-            setWebglFailed(true);
-            return undefined;
-        }
 
-        const handleContextLost = (event) => {
-            event.preventDefault();
-            if (!disposed) {
-                setWebglFailed(true);
-            }
-        };
-        canvas.addEventListener('webglcontextlost', handleContextLost, false);
-
-        scene = new THREE.Scene();
-
-        const initWidth = Math.max(container.clientWidth || 560, 260);
-        const initHeight = Math.max(container.clientHeight || 420, 240);
-
-        camera = new THREE.PerspectiveCamera(33, initWidth / initHeight, 0.1, 60);
-        camera.position.set(0.1, 2.35, 7.6);
-        camera.lookAt(0, 0.14, 0);
-
-        renderer.setSize(initWidth, initHeight, false);
-
-        // Soft studio lighting rig
-        const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.45);
-        scene.add(hemiLight);
-
-        const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
-        keyLight.position.set(-4.5, 7.5, 6.2);
-        scene.add(keyLight);
-
-        const rimLight = new THREE.DirectionalLight(0xdbeafe, 1.05);
-        rimLight.position.set(5.8, 4.2, -5.2);
-        scene.add(rimLight);
-
-        const fillLight = new THREE.DirectionalLight(0xf1f5f9, 0.65);
-        fillLight.position.set(4.0, -2.5, 5.0);
-        scene.add(fillLight);
-
-        const ledPoint = new THREE.PointLight(0x10b981, 0.55, 7);
-        ledPoint.position.set(0, 0.85, 0.35);
-        scene.add(ledPoint);
-
-        const hardware = buildVaultHardwareUnit(disposables);
-        hardware.rootGroup.rotation.set(0.14, -0.34, 0);
-        scene.add(hardware.rootGroup);
-
-        if (hardware.shadowPlane) {
-            scene.add(hardware.shadowPlane);
-        }
-
-        // Responsive sizing
-        const updateSize = () => {
-            if (!container || !renderer || !camera || disposed) return;
-            const w = Math.max(container.clientWidth || 560, 260);
-            const h = Math.max(container.clientHeight || 420, 240);
-            camera.aspect = w / h;
-            // Subtle pull-back on narrower containers so the full hardware unit always stays framed
-            const zoom = w < 460 ? 8.8 : w < 580 ? 8.1 : 7.45;
-            camera.position.z = zoom;
-            camera.updateProjectionMatrix();
-            renderer.setSize(w, h, false);
-            if (prefersReduced) {
-                renderer.render(scene, camera);
-            }
-        };
-
-        updateSize();
-
-        if (typeof ResizeObserver !== 'undefined') {
-            resizeObserver = new ResizeObserver(updateSize);
-            resizeObserver.observe(container);
-        }
-        window.addEventListener('resize', updateSize);
-
-        // Pointer parallax tracking (subtle studio tilt)
-        const pointer = { targetX: 0, targetY: 0, currentX: 0, currentY: 0 };
-        const handlePointerMove = (event) => {
-            const xNorm = (event.clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
-            const yNorm = (event.clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
-            pointer.targetX = Math.max(-1, Math.min(1, xNorm));
-            pointer.targetY = Math.max(-1, Math.min(1, yNorm));
-        };
-        const handlePointerLeave = () => {
-            pointer.targetX = 0;
-            pointer.targetY = 0;
-        };
-
-        if (!prefersReduced) {
-            window.addEventListener('pointermove', handlePointerMove, { passive: true });
-            document.addEventListener('mouseleave', handlePointerLeave);
-        }
-
-        // Render loop
-        const startTime = performance.now();
-        const renderFrame = (now) => {
-            if (disposed) return;
-            const t = (now - startTime) * 0.001;
-
-            pointer.currentX += (pointer.targetX - pointer.currentX) * 0.055;
-            pointer.currentY += (pointer.targetY - pointer.currentY) * 0.055;
-
-            const floatOffset = Math.sin(t * 0.85) * 0.085;
-            hardware.rootGroup.position.y = floatOffset + 0.08;
-            hardware.rootGroup.rotation.y = -0.34 + Math.sin(t * 0.35) * 0.07 + pointer.currentX * 0.24;
-            hardware.rootGroup.rotation.x = 0.14 + Math.cos(t * 0.5) * 0.025 + pointer.currentY * 0.14;
-            hardware.rootGroup.rotation.z = -pointer.currentX * 0.03;
-
-            // Slow precision dial rotation
-            hardware.dialGroup.rotation.y = t * 0.38;
-
-            // Calm emerald LED breathing glow
-            hardware.emeraldLedMat.emissiveIntensity = 1.35 + Math.sin(t * 1.9) * 0.38;
-
-            // Independent subtle bobbing of the 3 compliance keycap nodes
-            hardware.floatingNodes.forEach((node) => {
-                const dy = Math.sin(t * 1.25 + node.phase) * 0.09;
-                const tilt = Math.cos(t * 0.9 + node.phase) * 0.04;
-                node.group.position.set(node.basePos.x, node.basePos.y + dy, node.basePos.z);
-                node.group.rotation.set(
-                    node.baseRot.x + tilt,
-                    node.baseRot.y + Math.sin(t * 0.6 + node.phase) * 0.06,
-                    node.baseRot.z
-                );
-
-                // Keep hairline tethers attached accurately
-                const posAttr = node.lineGeo.attributes.position;
-                if (posAttr) {
-                    posAttr.setXYZ(1, node.group.position.x, node.group.position.y - 0.08, node.group.position.z);
-                    posAttr.needsUpdate = true;
+            handleContextLost = (event) => {
+                event.preventDefault();
+                if (!disposed) {
+                    setWebglFailed(true);
                 }
-            });
+            };
+            canvas.addEventListener('webglcontextlost', handleContextLost, false);
+
+            scene = new THREE.Scene();
+
+            const initWidth = Math.max(container.clientWidth || 560, 260);
+            const initHeight = Math.max(container.clientHeight || 420, 240);
+
+            camera = new THREE.PerspectiveCamera(33, initWidth / initHeight, 0.1, 60);
+            camera.position.set(0.1, 2.35, 7.6);
+            camera.lookAt(0, 0.14, 0);
+
+            renderer.setSize(initWidth, initHeight, false);
+
+            // Soft studio lighting rig
+            const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 1.45);
+            scene.add(hemiLight);
+
+            const keyLight = new THREE.DirectionalLight(0xffffff, 1.6);
+            keyLight.position.set(-4.5, 7.5, 6.2);
+            scene.add(keyLight);
+
+            const rimLight = new THREE.DirectionalLight(0xdbeafe, 1.05);
+            rimLight.position.set(5.8, 4.2, -5.2);
+            scene.add(rimLight);
+
+            const fillLight = new THREE.DirectionalLight(0xf1f5f9, 0.65);
+            fillLight.position.set(4.0, -2.5, 5.0);
+            scene.add(fillLight);
+
+            const ledPoint = new THREE.PointLight(0x10b981, 0.55, 7);
+            ledPoint.position.set(0, 0.85, 0.35);
+            scene.add(ledPoint);
+
+            const hardware = buildVaultHardwareUnit(disposables);
+            hardware.rootGroup.rotation.set(0.14, -0.34, 0);
+            scene.add(hardware.rootGroup);
 
             if (hardware.shadowPlane) {
-                const s = 1 - floatOffset * 0.45;
-                hardware.shadowPlane.scale.set(s, s, 1);
-                hardware.shadowPlane.material.opacity = 0.88 - floatOffset * 0.9;
+                scene.add(hardware.shadowPlane);
             }
 
-            renderer.render(scene, camera);
-            rafId = window.requestAnimationFrame(renderFrame);
-        };
+            // Responsive sizing
+            updateSize = () => {
+                if (!container || !renderer || !camera || disposed) return;
+                const w = Math.max(container.clientWidth || 560, 260);
+                const h = Math.max(container.clientHeight || 420, 240);
+                camera.aspect = w / h;
+                // Subtle pull-back on narrower containers so the full hardware unit always stays framed
+                const zoom = w < 460 ? 8.8 : w < 580 ? 8.1 : 7.45;
+                camera.position.z = zoom;
+                camera.updateProjectionMatrix();
+                renderer.setSize(w, h, false);
+                if (prefersReduced) {
+                    renderer.render(scene, camera);
+                }
+            };
 
-        if (prefersReduced) {
-            hardware.rootGroup.position.y = 0.08;
-            renderer.render(scene, camera);
-        } else {
-            rafId = window.requestAnimationFrame(renderFrame);
+            updateSize();
+
+            if (typeof ResizeObserver !== 'undefined') {
+                resizeObserver = new ResizeObserver(updateSize);
+                resizeObserver.observe(container);
+            }
+            window.addEventListener('resize', updateSize);
+
+            // Pointer parallax tracking (subtle studio tilt)
+            const pointer = { targetX: 0, targetY: 0, currentX: 0, currentY: 0 };
+            handlePointerMove = (event) => {
+                const xNorm = (event.clientX / Math.max(window.innerWidth, 1)) * 2 - 1;
+                const yNorm = (event.clientY / Math.max(window.innerHeight, 1)) * 2 - 1;
+                pointer.targetX = Math.max(-1, Math.min(1, xNorm));
+                pointer.targetY = Math.max(-1, Math.min(1, yNorm));
+            };
+            handlePointerLeave = () => {
+                pointer.targetX = 0;
+                pointer.targetY = 0;
+            };
+
+            if (!prefersReduced) {
+                window.addEventListener('pointermove', handlePointerMove, { passive: true });
+                document.addEventListener('mouseleave', handlePointerLeave);
+            }
+
+            // Render loop
+            const startTime = performance.now();
+            const renderFrame = (now) => {
+                if (disposed) return;
+                try {
+                    const t = (now - startTime) * 0.001;
+
+                    pointer.currentX += (pointer.targetX - pointer.currentX) * 0.055;
+                    pointer.currentY += (pointer.targetY - pointer.currentY) * 0.055;
+
+                    const floatOffset = Math.sin(t * 0.85) * 0.085;
+                    hardware.rootGroup.position.y = floatOffset + 0.08;
+                    hardware.rootGroup.rotation.y = -0.34 + Math.sin(t * 0.35) * 0.07 + pointer.currentX * 0.24;
+                    hardware.rootGroup.rotation.x = 0.14 + Math.cos(t * 0.5) * 0.025 + pointer.currentY * 0.14;
+                    hardware.rootGroup.rotation.z = -pointer.currentX * 0.03;
+
+                    // Slow precision dial rotation
+                    hardware.dialGroup.rotation.y = t * 0.38;
+
+                    // Calm emerald LED breathing glow
+                    hardware.emeraldLedMat.emissiveIntensity = 1.35 + Math.sin(t * 1.9) * 0.38;
+
+                    // Independent subtle bobbing of the 3 compliance keycap nodes
+                    hardware.floatingNodes.forEach((node) => {
+                        const dy = Math.sin(t * 1.25 + node.phase) * 0.09;
+                        const tilt = Math.cos(t * 0.9 + node.phase) * 0.04;
+                        node.group.position.set(node.basePos.x, node.basePos.y + dy, node.basePos.z);
+                        node.group.rotation.set(
+                            node.baseRot.x + tilt,
+                            node.baseRot.y + Math.sin(t * 0.6 + node.phase) * 0.06,
+                            node.baseRot.z
+                        );
+
+                        // Keep hairline tethers attached accurately
+                        const posAttr = node.lineGeo.attributes.position;
+                        if (posAttr) {
+                            posAttr.setXYZ(1, node.group.position.x, node.group.position.y - 0.08, node.group.position.z);
+                            posAttr.needsUpdate = true;
+                        }
+                    });
+
+                    if (hardware.shadowPlane) {
+                        const s = 1 - floatOffset * 0.45;
+                        hardware.shadowPlane.scale.set(s, s, 1);
+                        hardware.shadowPlane.material.opacity = 0.88 - floatOffset * 0.9;
+                    }
+
+                    renderer.render(scene, camera);
+                    rafId = window.requestAnimationFrame(renderFrame);
+                } catch (_err) {
+                    if (!disposed) {
+                        setWebglFailed(true);
+                    }
+                }
+            };
+
+            if (prefersReduced) {
+                hardware.rootGroup.position.y = 0.08;
+                renderer.render(scene, camera);
+            } else {
+                rafId = window.requestAnimationFrame(renderFrame);
+            }
+        } catch (_err) {
+            if (handleContextLost) {
+                canvas.removeEventListener('webglcontextlost', handleContextLost, false);
+            }
+            if (renderer) {
+                try {
+                    renderer.dispose();
+                } catch (_disposeErr) {
+                    // Ignore dispose errors on failed WebGL context.
+                }
+            }
+            setWebglFailed(true);
+            return undefined;
         }
 
         // Complete cleanup & GPU resource disposal
@@ -811,10 +832,18 @@ function Landing3D({
             if (resizeObserver) {
                 resizeObserver.disconnect();
             }
-            window.removeEventListener('resize', updateSize);
-            window.removeEventListener('pointermove', handlePointerMove);
-            document.removeEventListener('mouseleave', handlePointerLeave);
-            canvas.removeEventListener('webglcontextlost', handleContextLost, false);
+            if (updateSize) {
+                window.removeEventListener('resize', updateSize);
+            }
+            if (handlePointerMove) {
+                window.removeEventListener('pointermove', handlePointerMove);
+            }
+            if (handlePointerLeave) {
+                document.removeEventListener('mouseleave', handlePointerLeave);
+            }
+            if (handleContextLost) {
+                canvas.removeEventListener('webglcontextlost', handleContextLost, false);
+            }
 
             if (scene) {
                 scene.traverse((obj) => {
@@ -863,25 +892,23 @@ function Landing3D({
 
                 <nav className="tv-page-nav tv-page-nav-studio" aria-label="Primary pages">
                     {[
-                        { id: 'home', label: 'Home', href: '#/home' },
-                        { id: 'overview', label: 'Overview', href: '#/overview' },
+                        { id: 'home', label: 'Home' },
+                        { id: 'overview', label: 'Overview' },
                         {
                             id: 'audit',
                             label: 'Audit',
-                            href: '#/audit',
                             badge: hasAuditResult ? auditFindingsCount : null,
                         },
-                        { id: 'guardrails', label: 'Guardrails', href: '#/guardrails' },
+                        { id: 'guardrails', label: 'Guardrails' },
                     ].map((tab) => {
                         const isActive = tab.id === 'home';
                         return (
-                            <a
+                            <button
                                 key={tab.id}
-                                href={tab.href}
+                                type="button"
                                 className={`tv-page-nav-tab ${isActive ? 'is-active' : ''}`}
                                 aria-current={isActive ? 'page' : undefined}
-                                onClick={(e) => {
-                                    e.preventDefault();
+                                onClick={() => {
                                     if (onNavigateView) {
                                         onNavigateView(tab.id);
                                     } else if (tab.id !== 'home' && onSkipToDashboard) {
@@ -895,7 +922,7 @@ function Landing3D({
                                         {tab.badge}
                                     </span>
                                 )}
-                            </a>
+                            </button>
                         );
                     })}
                 </nav>

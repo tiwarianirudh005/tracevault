@@ -23,13 +23,26 @@ function detectStandalone() {
 
 export const isStandalone = detectStandalone();
 
-let realBridgePromise = null;
+let cachedBridge = null;
 
-function loadForgeBridge() {
-    if (!realBridgePromise) {
-        realBridgePromise = import('@forge/bridge');
+function getForgeBridge() {
+    if (isStandalone) {
+        return null;
     }
-    return realBridgePromise;
+    if (cachedBridge) {
+        return cachedBridge;
+    }
+    if (typeof globalThis === 'undefined' || !globalThis.__bridge?.callBridge) {
+        return null;
+    }
+    try {
+        // Synchronous require keeps @forge/bridge inside main.js (no async chunks)
+        // while avoiding module-evaluation BridgeAPIError crashes on localhost.
+        cachedBridge = require('@forge/bridge');
+        return cachedBridge;
+    } catch {
+        return null;
+    }
 }
 
 function delay(ms) {
@@ -429,10 +442,11 @@ function buildMockAuditResponse(payload = {}) {
 }
 
 /**
- * Enable Atlassian host theme tokens inside Jira; apply safe light-theme
- * defaults in standalone localhost preview so the UI is never blank or dark.
+ * Enable Atlassian host theme tokens and kick off the Forge context handshake
+ * inside Jira without blocking first render; apply safe light-theme defaults
+ * in standalone localhost preview so the UI is never blank or dark.
  */
-export async function enableHostTheme() {
+export function enableHostTheme() {
     if (isStandalone) {
         if (typeof document !== 'undefined' && document.documentElement) {
             document.documentElement.classList.add('tv-standalone');
@@ -442,12 +456,12 @@ export async function enableHostTheme() {
     }
 
     try {
-        const bridge = await loadForgeBridge();
-        const maybePromise = bridge?.view?.theme?.enable?.();
-        if (maybePromise && typeof maybePromise.catch === 'function') {
-            await maybePromise.catch(() => {
-                // Fallback CSS variables handle theming when host theme API is unavailable.
-            });
+        const bridge = getForgeBridge();
+        if (bridge?.view?.getContext) {
+            Promise.resolve(bridge.view.getContext()).catch(() => null);
+        }
+        if (bridge?.view?.theme?.enable) {
+            Promise.resolve(bridge.view.theme.enable()).catch(() => null);
         }
     } catch {
         // Safe fallback outside Forge host environment.
@@ -467,7 +481,7 @@ export async function openExternalUrl(url) {
         return;
     }
     try {
-        const bridge = await loadForgeBridge();
+        const bridge = getForgeBridge();
         if (bridge?.router?.open) {
             await bridge.router.open(url);
             return;
@@ -484,7 +498,17 @@ export async function openExternalUrl(url) {
  */
 export async function invokeBridge(functionKey, payload) {
     if (!isStandalone) {
-        const bridge = await loadForgeBridge();
+        const bridge = getForgeBridge();
+        if (!bridge?.invoke) {
+            return {
+                ok: false,
+                error: {
+                    code: 'BRIDGE_UNAVAILABLE',
+                    message: 'Unable to establish a connection with the Forge Custom UI bridge.',
+                    hint: 'Confirm this page is loaded inside Jira with the TraceVault Forge app installed.',
+                },
+            };
+        }
         return bridge.invoke(functionKey, payload);
     }
 

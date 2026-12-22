@@ -41,7 +41,7 @@ const VIEW_ORDER = {
 const VALID_VIEWS = Object.keys(VIEW_ORDER);
 
 function parseViewFromHash() {
-    if (typeof window === 'undefined') return 'home';
+    if (!isStandalone || typeof window === 'undefined') return 'home';
     const raw = String(window.location.hash || '').replace(/^#\/?/, '').split('?')[0].trim().toLowerCase();
     if (VALID_VIEWS.includes(raw)) {
         return raw;
@@ -50,7 +50,7 @@ function parseViewFromHash() {
 }
 
 function writeViewHash(view, replace = false) {
-    if (typeof window === 'undefined') return;
+    if (!isStandalone || typeof window === 'undefined') return;
     const nextHash = `#/${VALID_VIEWS.includes(view) ? view : 'home'}`;
     if (window.location.hash === nextHash) return;
     try {
@@ -305,8 +305,10 @@ function App() {
         window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
     }, []);
 
-    // Normalize initial URL hash and sync browser Back / Forward via hashchange.
+    // Normalize initial URL hash and sync browser Back / Forward via hashchange
+    // only in standalone localhost preview; never mutate the iframe URL inside Jira.
     useEffect(() => {
+        if (!isStandalone) return undefined;
         writeViewHash(parseViewFromHash(), true);
 
         const handleHashChange = () => {

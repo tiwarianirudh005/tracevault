@@ -34,22 +34,52 @@ function deriveNameFromEmail(email) {
         .join(' ');
 }
 
-function saveUserProfile(profile) {
+const memoryStorage = new Map();
+
+function safeStorageGet(key) {
     try {
         if (typeof window !== 'undefined' && window.localStorage) {
-            window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(profile));
+            return window.localStorage.getItem(key);
         }
     } catch (_err) {
-        // Ignore storage errors inside restricted iframes.
+        // Fallback to in-memory storage inside restricted/sandboxed iframes.
+    }
+    return memoryStorage.has(key) ? memoryStorage.get(key) : null;
+}
+
+function safeStorageSet(key, value) {
+    memoryStorage.set(key, value);
+    try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+            window.localStorage.setItem(key, value);
+        }
+    } catch (_err) {
+        // In-memory fallback already updated above.
+    }
+}
+
+function safeStorageRemove(key) {
+    memoryStorage.delete(key);
+    try {
+        if (typeof window !== 'undefined' && window.localStorage) {
+            window.localStorage.removeItem(key);
+        }
+    } catch (_err) {
+        // In-memory fallback already cleared above.
+    }
+}
+
+function saveUserProfile(profile) {
+    try {
+        safeStorageSet(USER_STORAGE_KEY, JSON.stringify(profile));
+    } catch (_err) {
+        // Ignore serialization/storage errors inside restricted iframes.
     }
 }
 
 export function readStoredUser() {
     try {
-        if (typeof window === 'undefined' || !window.localStorage) {
-            return null;
-        }
-        const raw = window.localStorage.getItem(USER_STORAGE_KEY);
+        const raw = safeStorageGet(USER_STORAGE_KEY);
         if (!raw) return null;
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== 'object') return null;
@@ -68,13 +98,7 @@ export function readStoredUser() {
 }
 
 export function clearStoredUser() {
-    try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-            window.localStorage.removeItem(USER_STORAGE_KEY);
-        }
-    } catch (_err) {
-        // Ignore storage errors inside restricted iframes.
-    }
+    safeStorageRemove(USER_STORAGE_KEY);
 }
 
 function AuthView({
